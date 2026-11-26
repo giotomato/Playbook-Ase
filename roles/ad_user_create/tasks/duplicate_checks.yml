@@ -1,0 +1,108 @@
+---
+# ============================================================
+# 8. VALIDACIONES DE DUPLICADOS
+# ============================================================
+
+- name: Buscar usuario por sAMAccountName
+  microsoft.ad.object_info:
+    ldap_filter: >-
+      (&
+        (objectCategory=person)
+        (objectClass=user)
+        (sAMAccountName={{ normalized_sam_account_name }})
+      )
+
+    properties:
+      - sAMAccountName
+      - displayName
+      - distinguishedName
+
+  register: existing_user_result
+
+- name: Detener ejecución si el usuario ya existe
+  ansible.builtin.fail:
+    msg: >-
+      El usuario '{{ normalized_sam_account_name }}' ya existe en
+      Active Directory. La ejecución fue detenida y no se realizaron
+      modificaciones sobre el usuario existente.
+
+  when:
+    - existing_user_result.objects | length > 0
+
+- name: Buscar UPN duplicado
+  microsoft.ad.object_info:
+    ldap_filter: >-
+      (&
+        (objectCategory=person)
+        (objectClass=user)
+        (userPrincipalName={{ user_principal_name }})
+      )
+
+    properties:
+      - sAMAccountName
+      - userPrincipalName
+      - displayName
+
+  register: existing_upn_result
+
+- name: Detener ejecución si el UPN ya existe
+  ansible.builtin.fail:
+    msg: >-
+      El UPN '{{ user_principal_name }}' ya está asignado al usuario
+      '{{ existing_upn_result.objects[0].SamAccountName
+      | default("desconocido") }}'.
+      No se realizaron modificaciones.
+
+  when:
+    - existing_upn_result.objects | length > 0
+
+- name: Buscar correo duplicado
+  microsoft.ad.object_info:
+    ldap_filter: >-
+      (&
+        (objectCategory=person)
+        (objectClass=user)
+        (mail={{ final_email_address }})
+      )
+
+    properties:
+      - sAMAccountName
+      - mail
+      - displayName
+
+  register: existing_email_result
+
+- name: Detener ejecución si el correo ya existe
+  ansible.builtin.fail:
+    msg: >-
+      El correo '{{ final_email_address }}' ya está asignado al usuario
+      '{{ existing_email_result.objects[0].SamAccountName
+      | default("desconocido") }}'.
+      No se realizaron modificaciones.
+
+  when:
+    - existing_email_result.objects | length > 0
+
+- name: Buscar EmployeeID duplicado
+  microsoft.ad.object_info:
+    ldap_filter: >-
+      (employeeID={{ normalized_employee_id }})
+
+    properties:
+      - sAMAccountName
+      - displayName
+      - employeeID
+
+  register: existing_employee_id_result
+
+- name: Detener ejecución si el EmployeeID ya existe
+  ansible.builtin.fail:
+    msg: >-
+      El EmployeeID '{{ normalized_employee_id }}' ya está asignado
+      al usuario
+      '{{ existing_employee_id_result.objects[0].SamAccountName
+      | default("desconocido") }}'.
+      No se realizaron modificaciones.
+
+  when:
+    - existing_employee_id_result.objects | length > 0

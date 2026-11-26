@@ -1,0 +1,18 @@
+---
+- import_tasks: normalize.yml
+
+- import_tasks: validations.yml
+
+- import_tasks: reference_user.yml
+
+- import_tasks: duplicate_checks.yml
+
+- import_tasks: manager.yml
+
+- block:
+
+    - import_tasks: create_user.yml
+
+  rescue:
+
+    - import_tasks: rollback.yml

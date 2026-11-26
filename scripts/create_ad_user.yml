@@ -1,0 +1,11 @@
+---
+- name: Crear usuario en Active Directory desde AWX
+  hosts: Windows
+  gather_facts: false
+
+  collections:
+    - microsoft.ad
+    - ansible.windows
+
+  roles:
+    - ad_user_create

@@ -1,0 +1,68 @@
+---
+# ============================================================
+# 9. VALIDACIÓN DEL MANAGER
+# ============================================================
+
+- name: Buscar manager por sAMAccountName o UPN
+  microsoft.ad.object_info:
+    ldap_filter: >-
+      (&
+        (objectCategory=person)
+        (objectClass=user)
+        (|
+          (sAMAccountName={{ normalized_manager_username }})
+          (userPrincipalName={{ normalized_manager_username }})
+        )
+      )
+
+    properties:
+      - displayName
+      - sAMAccountName
+      - userPrincipalName
+      - distinguishedName
+      - enabled
+
+  register: manager_result
+
+- name: Validar resultado de búsqueda del manager
+  ansible.builtin.assert:
+    that:
+      - manager_result.objects | length == 1
+
+    fail_msg: >-
+      No se encontró un manager único con la identidad
+      '{{ normalized_manager_username }}'.
+      Ingrese el sAMAccountName o UPN del manager.
+
+    success_msg: >-
+      El manager fue localizado correctamente.
+
+- name: Validar que el manager esté habilitado
+  ansible.builtin.assert:
+    that:
+      - manager_result.objects[0].Enabled | default(true) | bool
+
+    fail_msg: >-
+      El manager '{{ normalized_manager_username }}' se encuentra
+      deshabilitado en Active Directory.
+
+    success_msg: >-
+      El manager se encuentra habilitado.
+
+- name: Validar que el manager sea diferente al usuario
+  ansible.builtin.assert:
+    that:
+      - normalized_manager_username != normalized_sam_account_name
+
+    fail_msg: >-
+      El manager no puede ser el mismo usuario que se está creando.
+
+    success_msg: >-
+      El manager es diferente al usuario.
+
+- name: Establecer Distinguished Name del manager
+  ansible.builtin.set_fact:
+    manager_distinguished_name: >-
+      {{
+        manager_result.objects[0].DistinguishedName
+      }}

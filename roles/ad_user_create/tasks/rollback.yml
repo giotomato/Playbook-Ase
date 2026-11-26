@@ -1,0 +1,47 @@
+---
+- name: Mostrar error ocurrido durante la creación
+  ansible.builtin.debug:
+    msg:
+      - "Ocurrió un error durante la creación o validación."
+      - "Tarea con error: {{ ansible_failed_task.name }}"
+      - "Detalle: {{ ansible_failed_result.msg | default('Sin detalle disponible') }}"
+      - "Rollback habilitado: {{ rollback_on_failure }}"
+      - "Usuario creado en esta ejecución: {{ user_created_in_current_run }}"
+
+- name: Eliminar usuario para revertir la operación
+  microsoft.ad.user:
+    identity: "{{ normalized_sam_account_name }}"
+    state: absent
+
+  when:
+    - rollback_on_failure | bool
+    - user_created_in_current_run | bool
+
+  register: rollback_result
+
+- name: Informar resultado del rollback
+  ansible.builtin.debug:
+    msg: >-
+      El rollback fue ejecutado para el usuario
+      '{{ normalized_sam_account_name }}'.
+
+  when:
+    - rollback_on_failure | bool
+    - user_created_in_current_run | bool
+    - rollback_result is defined
+    - rollback_result.changed | default(false)
+
+- name: Finalizar Job como fallido
+  ansible.builtin.fail:
+    msg: >-
+      La creación del usuario
+      '{{ normalized_sam_account_name }}'
+      no se completó correctamente.
+      {% if user_created_in_current_run | bool
+            and rollback_on_failure | bool %}
+      Se ejecutó el rollback y se solicitó la eliminación
+      del usuario creado por esta ejecución.
+      {% else %}
+      No fue necesario ejecutar rollback porque el usuario
+      no llegó a crearse en esta ejecución.
+      {% endif %}

@@ -1,0 +1,6 @@
+---
+allowed_upn_domain: "*"
+
+rollback_on_failure: true
+
+user_created_in_current_run: false

@@ -1,0 +1,199 @@
+---
+# ============================================================
+# 10. RESUMEN PREVIO
+# ============================================================
+
+- name: Mostrar resumen previo de creación
+  ansible.builtin.debug:
+    msg:
+      - "Ticket: {{ normalized_request_ticket }}"
+      - "Nombre completo: {{ display_name }}"
+      - "Nombres: {{ normalized_given_names }}"
+      - "Apellidos: {{ normalized_surnames }}"
+      - "Usuario: {{ normalized_sam_account_name }}"
+      - "UPN: {{ user_principal_name }}"
+      - "Correo: {{ final_email_address }}"
+      - "OU destino: {{ destination_ou }}"
+      - "Descripción: {{ normalized_description }}"
+      - "Oficina: {{ normalized_office }}"
+      - "Cargo: {{ normalized_job_title }}"
+      - "Departamento: {{ normalized_department }}"
+      - "Empresa: {{ normalized_company }}"
+      - "Manager: {{ manager_result.objects[0].DisplayName }}"
+      - "EmployeeID: {{ normalized_employee_id }}"
+      - "Usuario de referencia: {{ reference_user_object.DisplayName }}"
+      - "Grupos detectados: {{ reference_user_groups | length }}"
+
+# ============================================================
+# 11. CREACIÓN DE USUARIO Y VALIDACIÓN FINAL
+# ============================================================
+
+- name: Crear usuario y copiar grupos
+  block:
+
+    - name: Crear usuario en Active Directory
+      microsoft.ad.user:
+        identity: "{{ normalized_sam_account_name }}"
+        name: "{{ display_name }}"
+        firstname: "{{ normalized_given_names }}"
+        surname: "{{ normalized_surnames }}"
+        display_name: "{{ display_name }}"
+        upn: "{{ user_principal_name }}"
+        email: "{{ final_email_address }}"
+        path: "{{ destination_ou }}"
+        password: "{{ temporary_password }}"
+        enabled: true
+
+        password_expired: "{{ change_password_at_logon_bool }}"
+
+        password_never_expires: >-
+          {{
+            password_never_expires_bool
+          }}
+
+        description: "{{ normalized_description }}"
+        office: "{{ normalized_office }}"
+        title: "{{ normalized_job_title }}"
+        department: "{{ normalized_department }}"
+        company: "{{ normalized_company }}"
+        manager: "{{ manager_distinguished_name }}"
+        state: present
+
+        attributes:
+          set:
+            employeeID: "{{ normalized_employee_id }}"
+
+      register: user_creation_result
+      no_log: true
+
+    - name: Registrar que el usuario fue creado en esta ejecución
+      ansible.builtin.set_fact:
+        user_created_in_current_run: true
+
+      when:
+        - user_creation_result.changed
+
+    - name: Validar que la tarea reportó creación del usuario
+      ansible.builtin.assert:
+        that:
+          - user_creation_result.changed
+
+        fail_msg: >-
+          La tarea no reportó la creación del usuario.
+          El usuario no será considerado como creado
+          por esta ejecución.
+
+        success_msg: >-
+          Active Directory reportó la creación del usuario.
+
+    - name: Agregar usuario a los grupos del usuario de referencia
+      microsoft.ad.group:
+        identity: "{{ item }}"
+
+        members:
+          add:
+            - "{{ normalized_sam_account_name }}"
+
+        state: present
+
+      loop: "{{ reference_user_groups }}"
+
+      loop_control:
+        label: "{{ item }}"
+
+      when:
+        - reference_user_groups | length > 0
+
+    - name: Esperar antes de realizar la validación final
+      ansible.builtin.pause:
+        seconds: 5
+
+    - name: Consultar usuario creado para validación final
+      microsoft.ad.object_info:
+        ldap_filter: >-
+          (&
+            (objectCategory=person)
+            (objectClass=user)
+            (sAMAccountName={{ normalized_sam_account_name }})
+          )
+
+        properties:
+          - displayName
+          - givenName
+          - sn
+          - sAMAccountName
+          - userPrincipalName
+          - mail
+          - distinguishedName
+          - employeeID
+          - manager
+          - title
+          - department
+          - company
+          - physicalDeliveryOfficeName
+          - description
+          - memberOf
+          - enabled
+
+      register: final_user_result
+
+      retries: 3
+      delay: 5
+
+      until:
+        - final_user_result.objects | length == 1
+
+    - name: Validar atributos obligatorios después de la creación
+      ansible.builtin.assert:
+        that:
+          - final_user_result.objects | length == 1
+          - final_user_result.objects[0].SamAccountName | lower == normalized_sam_account_name
+          - final_user_result.objects[0].UserPrincipalName | lower == user_principal_name
+          - final_user_result.objects[0].mail | lower == final_email_address
+          - final_user_result.objects[0].employeeID | string == normalized_employee_id
+          - final_user_result.objects[0].Enabled | bool
+
+        fail_msg: >-
+          El usuario fue creado, pero la validación final de sus
+          atributos obligatorios no fue satisfactoria.
+
+        success_msg: >-
+          El usuario '{{ normalized_sam_account_name }}' fue creado
+          y sus atributos obligatorios fueron validados.
+
+    - name: Validar nombres y apellidos almacenados
+      ansible.builtin.assert:
+        that:
+          - final_user_result.objects[0].GivenName == normalized_given_names
+          - final_user_result.objects[0].Surname == normalized_surnames
+          - final_user_result.objects[0].DisplayName == display_name
+
+        fail_msg: >-
+          Los nombres, apellidos o nombre para mostrar almacenados
+          en Active Directory no coinciden con los datos solicitados.
+
+        success_msg: >-
+          Los nombres, apellidos y nombre para mostrar fueron
+          almacenados correctamente.
+
+    - name: Validar membresías copiadas
+      ansible.builtin.assert:
+        that:
+          - >-
+            (
+              final_user_result.objects[0].memberOf
+              | default([])
+              | intersect(reference_user_groups)
+              | length
+            ) == (reference_user_groups | length)
+
+        fail_msg: >-
+          No fue posible confirmar todas las membresías del usuario.
+          Se esperaba copiar
+          {{ reference_user_groups | length }} grupos.
+
+        success_msg: >-
+          Se confirmaron
+          {{ reference_user_groups | length }}
+          membresías en Active Directory.
+

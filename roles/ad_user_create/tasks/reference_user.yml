@@ -1,0 +1,79 @@
+---
+# ============================================================
+# 7. VALIDACIÓN DEL USUARIO DE REFERENCIA
+# ============================================================
+
+- name: Consultar usuario de referencia
+  microsoft.ad.object_info:
+    ldap_filter: >-
+      (&
+        (objectCategory=person)
+        (objectClass=user)
+        (sAMAccountName={{ normalized_reference_user }})
+      )
+
+    properties:
+      - displayName
+      - sAMAccountName
+      - distinguishedName
+      - memberOf
+      - enabled
+
+  register: reference_user_result
+
+- name: Validar que el usuario de referencia exista
+  ansible.builtin.assert:
+    that:
+      - reference_user_result.objects | length == 1
+
+    fail_msg: >-
+      No se encontró el usuario de referencia
+      '{{ normalized_reference_user }}' o la búsqueda devolvió
+      más de un resultado.
+
+    success_msg: >-
+      El usuario de referencia '{{ normalized_reference_user }}'
+      fue localizado correctamente.
+
+- name: Validar que el usuario de referencia esté habilitado
+  ansible.builtin.assert:
+    that:
+      - reference_user_result.objects[0].Enabled | default(true) | bool
+
+    fail_msg: >-
+      El usuario de referencia '{{ normalized_reference_user }}'
+      se encuentra deshabilitado.
+
+    success_msg: >-
+      El usuario de referencia se encuentra habilitado.
+
+- name: Establecer datos del usuario de referencia
+  ansible.builtin.set_fact:
+    reference_user_object: "{{ reference_user_result.objects[0] }}"
+
+    destination_ou: >-
+      {{
+        reference_user_result.objects[0].DistinguishedName
+        | regex_replace('^[^,]+,', '')
+      }}
+
+    reference_user_groups: >-
+      {{
+        reference_user_result.objects[0].memberOf
+        | default([])
+        | list
+      }}
+
+- name: Validar que se obtuvo una OU de destino
+  ansible.builtin.assert:
+    that:
+      - destination_ou | length > 0
+      - destination_ou is search('DC=')
+
+    fail_msg: >-
+      No fue posible obtener la ruta de destino desde el usuario
+      de referencia '{{ normalized_reference_user }}'.
+
+    success_msg: >-
+      La OU de destino fue obtenida correctamente:
+      {{ destination_ou }}.

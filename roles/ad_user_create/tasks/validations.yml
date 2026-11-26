@@ -1,0 +1,208 @@
+---
+# ============================================================
+# 2. VALIDACIÓN DE CAMPOS OBLIGATORIOS
+# ============================================================
+
+- name: Validar campos obligatorios generales
+  ansible.builtin.assert:
+    that:
+      - normalized_given_names | length >= 2
+      - normalized_surnames | length >= 2
+      - normalized_sam_account_name | length > 0
+      - normalized_upn_domain | length > 0
+      - final_email_address | length > 0
+      - normalized_description | length > 0
+      - normalized_office | length > 0
+      - normalized_job_title | length > 0
+      - normalized_department | length > 0
+      - normalized_company | length > 0
+      - normalized_manager_username | length > 0
+      - normalized_employee_id | length > 0
+      - normalized_reference_user | length > 0
+      - normalized_request_ticket | length > 0
+
+    fail_msg: >-
+      Existen campos obligatorios vacíos o incompletos.
+      Revise nombres, apellidos, usuario, dominio, correo,
+      descripción, oficina, cargo, departamento, empresa,
+      manager, EmployeeID, usuario de referencia y ticket.
+
+    success_msg: >-
+      Todos los campos generales obligatorios fueron proporcionados.
+
+- name: Validar presencia y longitud mínima de la contraseña
+  ansible.builtin.assert:
+    that:
+      - temporary_password is defined
+      - temporary_password | string | length >= 12
+
+    fail_msg: >-
+      La contraseña temporal es obligatoria y debe contener
+      al menos 12 caracteres.
+
+    success_msg: >-
+      La contraseña temporal cumple con la longitud mínima.
+
+  no_log: true
+
+# ============================================================
+# 3. VALIDACIÓN DE NOMBRES Y APELLIDOS
+# ============================================================
+
+- name: Validar formato de nombres y apellidos
+  ansible.builtin.assert:
+    that:
+      - normalized_given_names is match("^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ' -]+$")
+      - normalized_surnames is match("^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ' -]+$")
+      - normalized_given_names | length <= 64
+      - normalized_surnames | length <= 64
+
+    fail_msg: >-
+      Los nombres o apellidos contienen caracteres no permitidos.
+      Se permiten letras, espacios, apóstrofes y guiones.
+      Cada campo admite un máximo de 64 caracteres.
+
+    success_msg: >-
+      El formato de los nombres y apellidos es válido.
+
+# ============================================================
+# 4. VALIDACIÓN DE IDENTIFICADORES
+# ============================================================
+
+- name: Validar formato y longitud del sAMAccountName
+  ansible.builtin.assert:
+    that:
+      - normalized_sam_account_name is match('^[a-z0-9._-]+$')
+      - normalized_sam_account_name | length >= 3
+      - normalized_sam_account_name | length <= 20
+
+    fail_msg: >-
+      El sAMAccountName '{{ normalized_sam_account_name }}'
+      no es válido. Solo se permiten letras minúsculas, números,
+      punto, guion y guion bajo. Debe tener entre 3 y 20 caracteres.
+
+    success_msg: >-
+      El formato del sAMAccountName es válido.
+
+- name: Evitar caracteres LDAP no autorizados
+  ansible.builtin.assert:
+    that:
+      - normalized_sam_account_name is not search('[*()\\]')
+      - normalized_employee_id is not search('[*()\\]')
+      - normalized_manager_username is not search('[*()\\]')
+      - normalized_reference_user is not search('[*()\\]')
+
+    fail_msg: >-
+      Uno de los identificadores contiene caracteres no permitidos
+      para una consulta LDAP. No se permiten asteriscos,
+      paréntesis ni barras invertidas.
+
+    success_msg: >-
+      Los identificadores utilizados en las consultas LDAP
+      no contienen caracteres no autorizados.
+
+- name: Validar formato del EmployeeID
+  ansible.builtin.assert:
+    that:
+      - normalized_employee_id is match('^[A-Za-z0-9._-]+$')
+      - normalized_employee_id | length <= 64
+
+    fail_msg: >-
+      El EmployeeID '{{ normalized_employee_id }}' no es válido.
+      Solo se permiten letras, números, punto, guion y guion bajo,
+      con un máximo de 64 caracteres.
+
+    success_msg: >-
+      El formato del EmployeeID es válido.
+
+- name: Validar formato del usuario de referencia
+  ansible.builtin.assert:
+    that:
+      - normalized_reference_user is match('^[a-z0-9._-]+$')
+      - normalized_reference_user | length >= 3
+      - normalized_reference_user | length <= 20
+
+    fail_msg: >-
+      El usuario de referencia '{{ normalized_reference_user }}'
+      no tiene un formato válido.
+
+    success_msg: >-
+      El formato del usuario de referencia es válido.
+
+- name: Validar formato del manager
+  ansible.builtin.assert:
+    that:
+      - normalized_manager_username is match('^[a-z0-9._@-]+$')
+      - normalized_manager_username | length <= 128
+
+    fail_msg: >-
+      El manager '{{ normalized_manager_username }}' no tiene
+      un formato válido. Ingrese el sAMAccountName o el UPN.
+
+    success_msg: >-
+      El formato del manager es válido.
+
+# ============================================================
+# 5. VALIDACIÓN DE DOMINIO, UPN Y CORREO
+# ============================================================
+
+- name: Validar dominio UPN permitido
+  ansible.builtin.assert:
+    that:
+      - normalized_upn_domain == allowed_upn_domain
+      - normalized_upn_domain is match('^[a-z0-9.-]+\.[a-z]{2,}$')
+
+    fail_msg: >-
+      El dominio '{{ normalized_upn_domain }}' no está autorizado.
+      El único dominio permitido es '{{ allowed_upn_domain }}'.
+
+    success_msg: >-
+      El dominio UPN está autorizado.
+
+- name: Validar formato del correo electrónico
+  ansible.builtin.assert:
+    that:
+      - final_email_address is match('^[^@\s]+@[^@\s]+\.[^@\s]+$')
+      - final_email_address | length <= 256
+
+    fail_msg: >-
+      El correo '{{ final_email_address }}' no tiene un formato válido.
+
+    success_msg: >-
+      El formato del correo electrónico es válido.
+
+- name: Validar que el correo use el dominio autorizado
+  ansible.builtin.assert:
+    that:
+      - >-
+        final_email_address | lower is match(
+          '^[^@]+@'
+          ~ (allowed_upn_domain | regex_escape)
+          ~ '$'
+        )
+
+    fail_msg: >-
+      El correo '{{ final_email_address }}' no utiliza el dominio
+      corporativo autorizado '{{ allowed_upn_domain }}'.
+
+    success_msg: >-
+      El correo utiliza el dominio corporativo autorizado.
+# ============================================================
+# 6. VALIDACIONES DE CONTRASEÑA
+# ============================================================
+
+- name: Validar opciones incompatibles de contraseña
+  ansible.builtin.assert:
+    that:
+      - not (
+          change_password_at_logon_bool
+          and password_never_expires_bool
+        )
+
+    fail_msg: >-
+      No se puede seleccionar simultáneamente
+      "Cambiar contraseña al iniciar sesión"
+      y "La contraseña nunca expira".
+
+    success_msg: >-
+      Las opciones de contraseña son compatibles.
