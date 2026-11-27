@@ -1,0 +1,13 @@
+---
+ldap_user_filter: >-
+  (&
+    (objectCategory=person)
+    (objectClass=user)
+  )
+
+ad_user_properties:
+  - displayName
+  - sAMAccountName
+  - distinguishedName
+  - memberOf
+  - enabled

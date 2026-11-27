@@ -1,6 +1,10 @@
 ---
-allowed_upn_domain: "*"
+allowed_upn_domain: "ase.com"
 
 rollback_on_failure: true
 
 user_created_in_current_run: false
+
+allowed_name_length: 64
+
+minimum_password_length: 12
