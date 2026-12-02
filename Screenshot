@@ -1,0 +1,67 @@
+---
+- name: Capturar evidencia de un log
+  hosts: Windows
+  gather_facts: no
+
+  vars:
+    log_file: "C:\\Logs\\aplicacion.log"
+    screenshot_file: "C:\\Temp\\evidencia_log.png"
+
+  tasks:
+
+    - name: Verificar que exista el log
+      win_stat:
+        path: "{{ log_file }}"
+      register: log_stat
+
+    - name: Fallar si no existe
+      fail:
+        msg: "No existe {{ log_file }}"
+      when: not log_stat.stat.exists
+
+    - name: Abrir el log en Notepad
+      win_shell: |
+        Start-Process notepad.exe "{{ log_file }}"
+      args:
+        executable: powershell
+
+    - name: Esperar apertura
+      pause:
+        seconds: 5
+
+    - name: Crear script PowerShell de captura
+      win_copy:
+        dest: C:\Temp\capture.ps1
+        content: |
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+
+          $bitmap = New-Object System.Drawing.Bitmap `
+            $bounds.Width, $bounds.Height
+
+          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+
+          $graphics.CopyFromScreen(
+            $bounds.Location,
+            [System.Drawing.Point]::Empty,
+            $bounds.Size
+          )
+
+          $bitmap.Save("{{ screenshot_file }}")
+
+    - name: Ejecutar captura
+      win_shell: powershell.exe -ExecutionPolicy Bypass -File C:\Temp\capture.ps1
+
+    - name: Descargar evidencia
+      fetch:
+        src: "{{ screenshot_file }}"
+        dest: "./evidencias/"
+        flat: yes
+
+    - name: Cerrar Notepad
+      win_shell: |
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+      args:
+        executable: powershell
